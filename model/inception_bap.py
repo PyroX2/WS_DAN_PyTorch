@@ -126,7 +126,7 @@ class Inception3(nn.Module):
         ### Mixed_6e output feature map
         if aux_logits:
             self.AuxLogits = InceptionAux(768, num_classes)
-        self.Mixed_7a = InceptionD(768, attention=True,num_parts=num_parts)
+        self.Mixed_7a = InceptionD(768, attention=True, num_parts=num_parts)
         ### Mixed_7a output attention map
         self.bap = BAP()
         # self.Mixed_7b = InceptionE(1280)
@@ -153,66 +153,56 @@ class Inception3(nn.Module):
             x_ch1 = torch.unsqueeze(x[:, 1], 1) * (0.224 / 0.5) + (0.456 - 0.5) / 0.5
             x_ch2 = torch.unsqueeze(x[:, 2], 1) * (0.225 / 0.5) + (0.406 - 0.5) / 0.5
             x = torch.cat((x_ch0, x_ch1, x_ch2), 1)
-        # N x 3 x 299 x 299
+        # N x 3 x 512 x 512
         x = self.Conv2d_1a_3x3(x)
-        # N x 32 x 149 x 149
+        # N x 32 x 255 x 255
         x = self.Conv2d_2a_3x3(x)
-        # N x 32 x 147 x 147
+        # N x 32 x 253 x 253
         x = self.Conv2d_2b_3x3(x)
-        # N x 64 x 147 x 147
+        # N x 64 x 253 x 253
         x = F.max_pool2d(x, kernel_size=3, stride=2)
-        # N x 64 x 73 x 73
+        # N x 64 x 126 x 126
         x = self.Conv2d_3b_1x1(x)
-        # N x 80 x 73 x 73
+        # N x 80 x 126 x 126
         x = self.Conv2d_4a_3x3(x)
-        # N x 192 x 71 x 71
+        # N x 192 x 124 x 124
         x = F.max_pool2d(x, kernel_size=3, stride=2)
-        # N x 192 x 35 x 35
+        # N x 192 x 61 x 61
         x = self.Mixed_5b(x)
-        # N x 256 x 35 x 35
+        # N x 256 x 61 x 61
         x = self.Mixed_5c(x)
-        # N x 288 x 35 x 35
+        # N x 288 x 61 x 61
         x = self.Mixed_5d(x)
-        # N x 288 x 35 x 35
+        # N x 288 x 61 x 61
         x = self.Mixed_6a(x)
-        # N x 768 x 17 x 17
+        # N x 768 x 30 x 30
         x = self.Mixed_6b(x)
-        # N x 768 x 17 x 17
+        # N x 768 x 30 x 30
         x = self.Mixed_6c(x)
-        # N x 768 x 17 x 17
+        # N x 768 x 30 x 30
         x = self.Mixed_6d(x)
-        # N x 768 x 17 x 17
-        ftm = self.Mixed_6e(x) #N x 768 x 17 x 17
+        # N x 768 x 30 x 30
+        ftm = self.Mixed_6e(x)
         
-        # N x 768 x 17 x 17
+        # N x 768 x 30 x 30
         # if self.training and self.aux_logits:
         #     aux = self.AuxLogits(x)
-        # N x 768 x 17 x 17
-        x = self.Mixed_7a(ftm)
+
+        x = self.Mixed_7a(ftm) # OUT: N x 1280 x 14 x 14
 
         ### get the attention out
-        atm = self.Mixed_7a.atm  ## N*num_parts*17*17
+        atm = self.Mixed_7a.atm  ## N x num_parts x 30 x 30
 
-        raw_features, pooling_features = self.bap(ftm,atm)
-        # pooling_features.
-        # N x 1280 x 8 x 8
-        # x = self.Mixed_7b(x)
-        # N x 2048 x 8 x 8
-        # x = self.Mixed_7c(x)
-        # N x 2048 x 8 x 8
-        # Adaptive average pooling
-        # x = F.adaptive_avg_pool2d(x, (1, 1))
-        # N x 2048 x 1 x 1
-        # x = F.dropout(x, training=self.training)
-        # N x 2048 x 1 x 1
+        raw_features, pooling_features = self.bap(ftm, atm)
+
         x = torch.flatten(pooling_features, 1)
         
-        # N x 2048
+        # N x (32*768)
         x = self.fc_new(x)
         # N x 1000 (num_classes)
         # if self.training and self.aux_logits:
         #     return _InceptionOutputs(x, aux)
-        return atm,raw_features,x
+        return atm, raw_features, x
 
 
 class InceptionA(nn.Module):
@@ -230,11 +220,11 @@ class InceptionA(nn.Module):
 
         self.branch_pool = BasicConv2d(in_channels, pool_features, kernel_size=1)
 
-    def forward(self, x):
-        branch1x1 = self.branch1x1(x)
+    def forward(self, x): # Input shape: N x 192 x 61 x 61
+        branch1x1 = self.branch1x1(x) # Pointwise conv # OUT: N x 64 x 61 x 61
 
-        branch5x5 = self.branch5x5_1(x)
-        branch5x5 = self.branch5x5_2(branch5x5)
+        branch5x5 = self.branch5x5_1(x) # Pointwise conv # OUT: N x 48 x 61 x 61
+        branch5x5 = self.branch5x5_2(branch5x5) # Pointwise conv # OUT: N x 64 x 61 x 61
 
         branch3x3dbl = self.branch3x3dbl_1(x)
         branch3x3dbl = self.branch3x3dbl_2(branch3x3dbl)
@@ -257,8 +247,8 @@ class InceptionB(nn.Module):
         self.branch3x3dbl_2 = BasicConv2d(64, 96, kernel_size=3, padding=1)
         self.branch3x3dbl_3 = BasicConv2d(96, 96, kernel_size=3, stride=2)
 
-    def forward(self, x):
-        branch3x3 = self.branch3x3(x)
+    def forward(self, x): # Input size is N x 288 x 61 x 61
+        branch3x3 = self.branch3x3(x) # Conv with stride 2 for size reduction # OUT: N x 384 x 30 x 30
 
         branch3x3dbl = self.branch3x3dbl_1(x)
         branch3x3dbl = self.branch3x3dbl_2(branch3x3dbl)
@@ -290,24 +280,24 @@ class InceptionC(nn.Module):
 
         self.branch_pool = BasicConv2d(in_channels, 192, kernel_size=1)
 
-    def forward(self, x):
-        branch1x1 = self.branch1x1(x)
+    def forward(self, x): # Input shape N x 768 x 30 x 30
+        branch1x1 = self.branch1x1(x) # Pointwise conv # OUT: BS x 192 x 30 x 30
         
-        branch7x7 = self.branch7x7_1(x)
-        branch7x7 = self.branch7x7_2(branch7x7)
-        branch7x7 = self.branch7x7_3(branch7x7)
+        branch7x7 = self.branch7x7_1(x) # Pointwise conv 
+        branch7x7 = self.branch7x7_2(branch7x7) # Normal conv, horizontal kernel, padding=same
+        branch7x7 = self.branch7x7_3(branch7x7) # Normal conv, vertical kernel, padding=same # OUT: BS x 192 x H x W
 
         branch7x7dbl = self.branch7x7dbl_1(x)
         branch7x7dbl = self.branch7x7dbl_2(branch7x7dbl)
         branch7x7dbl = self.branch7x7dbl_3(branch7x7dbl)
         branch7x7dbl = self.branch7x7dbl_4(branch7x7dbl)
-        branch7x7dbl = self.branch7x7dbl_5(branch7x7dbl)
+        branch7x7dbl = self.branch7x7dbl_5(branch7x7dbl) # OUT: BS x 192 x H x W
 
         branch_pool = F.avg_pool2d(x, kernel_size=3, stride=1, padding=1)
-        branch_pool = self.branch_pool(branch_pool)
+        branch_pool = self.branch_pool(branch_pool) # OUT: BS x 192 x H x W
 
         outputs = [branch1x1, branch7x7, branch7x7dbl, branch_pool]
-        return torch.cat(outputs, 1)
+        return torch.cat(outputs, 1) # OUT: BS x 768 x H x W
 
 
 class InceptionD(nn.Module):
@@ -325,19 +315,27 @@ class InceptionD(nn.Module):
         self.branch7x7x3_4 = BasicConv2d(192, 192, kernel_size=3, stride=2)
 
     def forward(self, x):
-        branch3x3 = self.branch3x3_1(x)
+        branch3x3 = self.branch3x3_1(x) # Pointwise conv
         if self.attention:
-            self.atm = branch3x3[:,:self.num_parts,:,:]
-        branch3x3 = self.branch3x3_2(branch3x3)
+            self.atm = branch3x3[:,:self.num_parts,:,:] # Choosing only certain number of fearture maps # OUT: N x num_parts x 30 x 30
+        
+        # This convolution reduces width and height of feature maps
+        branch3x3 = self.branch3x3_2(branch3x3) # BS x 320 x 14 x 14
 
-        branch7x7x3 = self.branch7x7x3_1(x)
-        branch7x7x3 = self.branch7x7x3_2(branch7x7x3)
-        branch7x7x3 = self.branch7x7x3_3(branch7x7x3)
-        branch7x7x3 = self.branch7x7x3_4(branch7x7x3)
+        # Those convolutions don't change width and height of feature maps
+        branch7x7x3 = self.branch7x7x3_1(x) # Pointwise conv
+        branch7x7x3 = self.branch7x7x3_2(branch7x7x3) # Horizontal kernel
+        branch7x7x3 = self.branch7x7x3_3(branch7x7x3) # Vertical kernel
 
-        branch_pool = F.max_pool2d(x, kernel_size=3, stride=2)
+        # This convolution reduces width and height of feature maps
+        branch7x7x3 = self.branch7x7x3_4(branch7x7x3) # Square 3x3 kernel # BS x 192 x H x W
+
+        # This pool reduces width and height of feature maps
+        branch_pool = F.max_pool2d(x, kernel_size=3, stride=2) # OUT: BS x 768 x H x W
+
+        # Returning concatenated tensors
         outputs = [branch3x3, branch7x7x3, branch_pool]
-        return torch.cat(outputs, 1)
+        return torch.cat(outputs, 1) # OUT: BS x 1280 x H x W
 
 
 class InceptionE(nn.Module):
