@@ -34,6 +34,12 @@ def getConfig():
                         help='momentum')
     parser.add_argument('--weight-decay', '--wd', default=1e-5, type=float,
                         metavar='W', help='weight decay (default: 1e-5)')
+    parser.add_argument('--seg-lr', '--seg-learning-rate', default=1e-5, type=float,
+                        metavar='SEG LR', help='initial learning rate')
+    parser.add_argument('--seg-momentum', default=0.9, type=float, metavar='SEG M',
+                        help='momentum')
+    parser.add_argument('--seg-weight-decay', '--seg-wd', default=1e-5, type=float,
+                        metavar='SEG W', help='weight decay (default: 1e-5)')
 
     # model config
     parser.add_argument('--parts', default=32, type=int,
@@ -60,6 +66,7 @@ def getConfig():
                         help='path to latest checkpoint (default: none)')
     parser.add_argument('--checkpoint-path', default='checkpoint', type=str, metavar='checkpoint_path',
                         help='path to save checkpoint (default: checkpoint)')
+    parser.add_argument('--seg-dataset', type=str, help='Path to dataset with segmentation data')
 
     args = parser.parse_args()
 

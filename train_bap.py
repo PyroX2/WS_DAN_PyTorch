@@ -19,6 +19,7 @@ import numpy as np
 from model.inception_bap import inception_v3_bap
 from model.resnet import resnet50
 from dataset.custom_dataset import CustomDataset
+from dataset.segmentation_dataset import DRSegmentationDataset
 
 from utils import calculate_pooling_center_loss, mask2bbox
 from utils import attention_crop, attention_drop, attention_crop_drop
@@ -33,6 +34,14 @@ from torch.utils.data import DataLoader
 import torchvision.models as models
 import torch.nn.functional as F
 from torch.utils.tensorboard import SummaryWriter
+
+from model.unet import UNet
+
+
+print("Libs imported")
+
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
 
 GLOBAL_SEED = 1231
 def _init_fn(worker_id):
@@ -61,6 +70,7 @@ def train():
         data_config['train'], data_config['train_root'], transform=transform_train)
     train_loader = DataLoader(
         train_dataset, batch_size=config.batch_size, shuffle=True, num_workers=config.workers, pin_memory=True, worker_init_fn=_init_fn)
+    
 
     transform_test = transforms.Compose([
         transforms.Resize((config.image_size, config.image_size)),
@@ -72,6 +82,12 @@ def train():
         data_config['val'], data_config['val_root'], transform=transform_test)
     val_loader = DataLoader(
         val_dataset, batch_size=config.batch_size, shuffle=False, num_workers=config.workers, pin_memory=True, worker_init_fn=_init_fn)
+    
+    seg_train_dataset = DRSegmentationDataset(os.path.join(config.seg_dataset, 'train'), transform_test)
+    seg_train_loader = DataLoader(seg_train_dataset, config.batch_size, shuffle=True, num_workers=config.workers, pin_memory=True)
+    seg_val_dataset = DRSegmentationDataset(os.path.join(config.seg_dataset, 'val'), transform_test)
+    seg_val_loader = DataLoader(seg_val_dataset, config.batch_size, shuffle=False, num_workers=config.workers, pin_memory=True)
+
     # logging dataset info
     print('Dataset Name:{dataset_name}, Train:[{train_num}], Val:[{val_num}]'.format(
         dataset_name=config.dataset,
@@ -82,15 +98,18 @@ def train():
     ))
     # define model
     if config.model_name == 'inception':
-        net = inception_v3_bap(pretrained=True, aux_logits=False,num_parts=config.parts)
+        net = inception_v3_bap(pretrained=True, aux_logits=False, num_parts=config.parts)
     elif config.model_name == 'resnet50':
         net = resnet50(pretrained=True,use_bap=True)
+    elif config.model_name == 'unet':
+        net = UNet(3, 4)    # TODO: remove hardcoded no. of input and output channels
 
-    
-    in_features = net.fc_new.in_features
-    new_linear = torch.nn.Linear(
-        in_features=in_features, out_features=train_dataset.num_classes)
-    net.fc_new = new_linear
+    if config.model_name != 'unet':
+        in_features = net.fc_new.in_features
+        new_linear = torch.nn.Linear(
+            in_features=in_features, out_features=train_dataset.num_classes)
+        net.fc_new = new_linear
+
     # feature center
     feature_len = 768 if config.model_name == 'inception' else 512
     center_dict = {'center': torch.zeros(
@@ -110,9 +129,13 @@ def train():
     if config.optim == 'sgd':
         optimizer = torch.optim.SGD(
             net.parameters(), lr=config.lr, momentum=config.momentum, weight_decay=config.weight_decay)
+        seg_optimizer = torch.optim.SGD(
+            net.parameters(), lr=config.seg_lr, momentum=config.seg_momentum, weight_decay=config.seg_weight_decay)
     elif config.optim == 'adam':
         optimizer = torch.optim.Adam(
             net.parameters(), lr=config.lr, weight_decay=config.weight_decay)
+        seg_optimizer = torch.optim.Adam(
+            net.parameters(), lr=config.seg_lr, weight_decay=config.seg_weight_decay)
 
     # define learning scheduler
     assert config.scheduler in ['plateau',
@@ -133,7 +156,13 @@ def train():
     state = {'model': net, 'train_loader': train_loader,
              'val_loader': val_loader, 'criterion': criterion,
              'center': center_dict['center'], 'config': config,
-             'optimizer': optimizer}
+             'optimizer': optimizer,
+             'seg_optimizer': seg_optimizer,
+             'seg_train_loader': seg_train_loader,
+             'seg_val_loader': seg_val_loader,
+             'seg_train_dataset': seg_train_dataset,
+             'seg_val_dataset': seg_val_dataset
+             }
     ## train and val
     engine = Engine()
     print(config)
@@ -192,7 +221,7 @@ def test():
     gpu_ids = [int(r) for r in config.gpu_ids.split(',')]
     if use_gpu and len(gpu_ids) > 1:
         net = torch.nn.DataParallel(net, device_ids=gpu_ids)
-    net.load_state_dict({k.removeprefix("module."): v for k, v in torch.load(config.checkpoint_path)['state_dict'].items()})
+    net.load_state_dict({k.removeprefix("module."): v for k, v in torch.load(config.checkpoint_path, map_location=device)['state_dict'].items()})
 
     # define loss
     # define loss
